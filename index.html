@@ -139,7 +139,7 @@ function iniciar(D){
     if (p.factura)              return {k:'Facturado', t:'Facturado · por despachar'};
     return {k:'Pendiente', t:'Pendiente de facturar'};
   }
-  const ESTADOS = [
+  const TODOS_ESTADOS = [
     {k:'',          t:'Todos los pedidos',  c:'#9A948F'},
     {k:'Pendiente', t:'Pendiente de facturar', c:'#B5B0AB'},
     {k:'Facturado', t:'Facturado · por despachar', c:'#A86A00'},
@@ -147,6 +147,8 @@ function iniciar(D){
     {k:'Entregado', t:'Entregado', c:'#1E8E4E'},
     {k:'Novedad',   t:'Novedad',   c:'#C0392B'}
   ];
+  // Logística ve todos los paneles; el comercial solo Todos, En ruta, Entregado y Novedad
+  const ESTADOS = esVendedor ? TODOS_ESTADOS.filter(e => ['','EnRuta','Entregado','Novedad'].includes(e.k)) : TODOS_ESTADOS;
 
   const norm = s => (s||'').toString().normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
   const esc  = s => (s||'').toString().replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -166,7 +168,8 @@ function iniciar(D){
 
   const $ = id => document.getElementById(id);
   $('actualizado').textContent = (esVendedor ? titulo(D.vendedor) + ' · ' : '') +
-    (D.generado ? 'Actualizado: ' + fmtF(D.generado.slice(0,10)) + ' ' + D.generado.slice(11) : 'Sin datos');
+    (D.generado ? 'Actualizado: ' + fmtF(D.generado.slice(0,10)) + ' ' + D.generado.slice(11) : 'Sin datos') +
+    (D.meses && D.meses.length ? ' · ' + D.meses.join(', ') : '');
   if (esVendedor) $('fVendedor').parentElement.hidden = true;
 
   function llenar(sel, valores, todos){
@@ -179,10 +182,10 @@ function iniciar(D){
   llenar($('fTransp'),   D.pedidos.map(p=>p.transp),   'Todas');
   $('fMes').innerHTML = '<option value="">Todos</option>' + [...D.meses].reverse().map(m=>`<option>${esc(m)}</option>`).join('');
 
-  // Filtros desde el enlace (?vendedor=...) o la última visita
+  // Filtros solo desde el enlace (?vendedor=...); cada visita abre con todos los meses
   const params = new URLSearchParams(location.search);
-  const guardado = JSON.parse(localStorage.getItem('tecnolite_filtros')||'{}');
-  const ini = k => params.get(k) ?? guardado[k] ?? '';
+  localStorage.removeItem('tecnolite_filtros');
+  const ini = k => params.get(k) || '';
   function fijar(sel, v){ if(!v) return; const o=[...sel.options].find(o=>norm(o.value)===norm(v)); if(o) sel.value=o.value; }
   if (!esVendedor) fijar($('fVendedor'), ini('vendedor'));
   fijar($('fAlmacen'),  ini('almacen'));
@@ -190,7 +193,8 @@ function iniciar(D){
   fijar($('fTransp'),   ini('transportadora'));
   fijar($('fMes'),      ini('mes'));
   $('q').value = params.get('q') || '';
-  filtroEstado = params.get('estado') || guardado.estado || '';
+  filtroEstado = params.get('estado') || '';
+  if (!ESTADOS.some(e => e.k === filtroEstado)) filtroEstado = '';
 
   function filtrados(sinEstado){
     const q = norm($('q').value).split(/\s+/).filter(Boolean);
@@ -246,11 +250,6 @@ function iniciar(D){
     </article>`;
   }
 
-  function guardar(){
-    const g = {vendedor:$('fVendedor').value, almacen:$('fAlmacen').value, ciudad:$('fCiudad').value,
-               transportadora:$('fTransp').value, mes:$('fMes').value, estado:filtroEstado};
-    localStorage.setItem('tecnolite_filtros', JSON.stringify(g));
-  }
 
   function pintar(){
     const base = filtrados(true);
@@ -264,7 +263,6 @@ function iniciar(D){
     const vis = lista.slice(0, pagina*POR_PAGINA);
     $('lista').innerHTML = vis.length ? vis.map(tarjeta).join('') : '<div class="vacio">No hay pedidos con esos filtros.</div>';
     $('mas').hidden = vis.length >= lista.length;
-    guardar();
   }
 
   let t;
