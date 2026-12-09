@@ -76,6 +76,13 @@
   footer{text-align:center;color:#A8A29D;font-size:12px;padding:20px}
   footer img{height:22px;opacity:.8;vertical-align:middle;margin-right:6px}
   .mas[hidden]{display:none}
+  .card.NoDesp{border-left-color:var(--rojo)}
+  .b-NoDesp{background:var(--rojo-s);color:var(--rojo)}
+  .b-SinNov{background:var(--amarillo-s);color:var(--amarillo)}
+  .dias{display:inline-block;padding:3px 9px;border-radius:20px;font-size:12px;font-weight:700;margin-left:6px;background:var(--gris-s);color:var(--gris)}
+  .dias.d2{background:#FFE3C2;color:#A85400}.dias.d5{background:var(--rojo);color:#fff}
+  .diag{background:var(--naranja-suave);border-radius:8px;padding:8px 10px;font-size:12.5px;margin-top:8px}
+  .solo-log{font-size:10px;letter-spacing:.4px;text-transform:uppercase;color:var(--rojo);font-weight:700;margin-top:4px}
   @media (max-width:600px){
     header{padding:14px 16px 58px}.cab img{height:34px}.cab h1{font-size:16px}
     main{padding:0 10px}.panel{padding:14px}
@@ -148,7 +155,7 @@ function iniciar(D){
     {k:'Novedad',   t:'Novedad',   c:'#C0392B'}
   ];
   // Logística ve todos los paneles; el comercial solo Todos, En ruta, Entregado y Novedad
-  const ESTADOS = esVendedor ? TODOS_ESTADOS.filter(e => ['','EnRuta','Entregado','Novedad'].includes(e.k)) : TODOS_ESTADOS;
+  const ESTADOS = esVendedor ? TODOS_ESTADOS.filter(e => ['','EnRuta','Entregado','Novedad'].includes(e.k)) : TODOS_ESTADOS.slice();
 
   const norm = s => (s||'').toString().normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
   const esc  = s => (s||'').toString().replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -165,6 +172,16 @@ function iniciar(D){
     p._ciudad = ciudades[norm(p.ciudad)] || '';
     p._txt = norm([p.pedido,p.cliente,p.factura,p.guia,p.movimiento,p.refCliente,p.direccion,p.ciudad,p.vendedor,p.transp].join(' '));
   });
+
+  // Facturados sin despachar (hoja del Estatus con novedad y seguimiento): solo viene en los datos de Logística
+  const ND = (!esVendedor && Array.isArray(D.noDespachados)) ? D.noDespachados : [];
+  if (ND.length) ESTADOS.push({k:'NoDesp', t:'Facturado sin despachar', c:'#C0392B'});
+  const hoyMs = new Date(new Date().toDateString()).getTime();
+  ND.forEach(p => {
+    p._dias = /^\d{4}-\d{2}-\d{2}$/.test(p.fechaFact||'') ? Math.round((hoyMs - new Date(p.fechaFact+'T00:00:00').getTime())/86400000) : null;
+    p._txt = norm([p.pedido,p.cliente,p.factura,p.bodega,p.novedad,p.responsable,p.diag,p.seguimiento].join(' '));
+  });
+  ND.sort((a,b) => (b._dias==null?-1:b._dias) - (a._dias==null?-1:a._dias));
 
   const $ = id => document.getElementById(id);
   $('actualizado').textContent = (esVendedor ? titulo(D.vendedor) + ' · ' : '') +
@@ -251,13 +268,48 @@ function iniciar(D){
   }
 
 
+  function filtradosND(){
+    const q = norm($('q').value).split(/\s+/).filter(Boolean);
+    const a = norm($('fAlmacen').value), m = $('fMes').value;
+    return ND.filter(p => (!a || norm(p.bodega)===a) && (!m || p.mes===m) && q.every(w => p._txt.includes(w)));
+  }
+  function tarjetaND(p){
+    const d = p._dias, cls = d>=5 ? 'd5' : d>=2 ? 'd2' : '';
+    const nov = p.novedad ? `<span class="badge b-NoDesp">${esc(p.novedad)}</span>` : '<span class="badge b-SinNov">Sin novedad registrada</span>';
+    return `<article class="card NoDesp">
+      <div class="c1">
+        <div><div class="ped">${esc(p.pedido)}${d!=null ? `<span class="dias ${cls}">${d} día${d===1?'':'s'} sin despachar</span>` : ''}</div>
+             <div class="cli">${esc(p.cliente)}</div></div>
+        <div style="text-align:right">${nov}<div class="solo-log">Solo Logística</div></div>
+      </div>
+      <div class="datos" style="margin-top:10px">
+        ${dato('Fecha de facturación', fmtF(p.fechaFact))}
+        ${dato('Factura', esc(p.factura))}
+        ${dato('Bodega', esc(p.bodega))}
+        ${dato('Validado en Odoo', esc(fmtF(p.odoo)))}
+        ${dato('Responsable', esc(p.responsable))}
+        ${dato('Fecha compromiso', fmtF(p.compromiso))}
+        ${dato('Seguimiento / respuesta', esc(p.seguimiento), 'ancho')}
+      </div>
+      ${p.diag ? `<div class="diag"><b>Diagnóstico:</b> ${esc(p.diag)}</div>` : ''}
+    </article>`;
+  }
+
   function pintar(){
     const base = filtrados(true);
     const cuenta = {};
     base.forEach(p => cuenta[p._e.k] = (cuenta[p._e.k]||0)+1);
     $('kpis').innerHTML = ESTADOS.map(e => `<button class="kpi ${filtroEstado===e.k?'activo':''}" data-k="${e.k}">
-        <div class="n">${e.k ? (cuenta[e.k]||0) : base.length}</div>
+        <div class="n">${e.k==='NoDesp' ? filtradosND().length : e.k ? (cuenta[e.k]||0) : base.length}</div>
         <div class="t"><span class="punto" style="background:${e.c}"></span>${e.t}</div></button>`).join('');
+    if (filtroEstado==='NoDesp') {
+      const l = filtradosND();
+      $('conteo').textContent = `${l.length} facturado${l.length===1?'':'s'} sin despachar · ${l.filter(p=>!p.novedad).length} sin novedad registrada`;
+      const v = l.slice(0, pagina*POR_PAGINA);
+      $('lista').innerHTML = v.length ? v.map(tarjetaND).join('') : '<div class="vacio">No hay facturados sin despachar con esos filtros.</div>';
+      $('mas').hidden = v.length >= l.length;
+      return;
+    }
     const lista = filtroEstado ? base.filter(p=>p._e.k===filtroEstado) : base;
     $('conteo').textContent = `${lista.length} pedido${lista.length===1?'':'s'}`;
     const vis = lista.slice(0, pagina*POR_PAGINA);
@@ -278,8 +330,17 @@ function iniciar(D){
     const cols = [['Almacén','almacen'],['Vendedor','vendedor'],['Ciudad','_ciudad'],['Dirección','direccion'],['Cliente','cliente'],
       ['Pedido','pedido'],['Movimiento','movimiento'],['Referencia cliente','refCliente'],['Factura','factura'],
       ['Transportadora','transp'],['No. guía','guia'],['Estado',null],['Fecha orden','fechaOrden'],['Fecha entrega','fechaEnt'],['Cumplido','cumplidoUrl']];
+    const q = v => '"' + (v==null?'':v).toString().replace(/"/g,'""') + '"';
+    if (filtroEstado==='NoDesp') {
+      const c2 = [['Mes','mes'],['Fecha facturación','fechaFact'],['Cliente','cliente'],['Pedido','pedido'],['Factura','factura'],['Bodega','bodega'],
+        ['Validado en Odoo','odoo'],['Días sin despachar','_dias'],['Diagnóstico','diag'],['Novedad','novedad'],['Responsable','responsable'],
+        ['Fecha compromiso','compromiso'],['Seguimiento','seguimiento']];
+      const f2 = [c2.map(c=>q(c[0])).join(';')].concat(filtradosND().map(p => c2.map(c => q(p[c[1]])).join(';')));
+      const b2 = new Blob(['﻿'+f2.join('\r\n')], {type:'text/csv;charset=utf-8'});
+      const a2 = document.createElement('a'); a2.href = URL.createObjectURL(b2); a2.download = 'facturados_sin_despachar.csv'; a2.click();
+      return;
+    }
     const lista = filtrados(false);
-    const q = v => '"' + (v||'').toString().replace(/"/g,'""') + '"';
     const filas = [cols.map(c=>q(c[0])).join(';')].concat(lista.map(p => cols.map(c => q(c[1] ? p[c[1]] : p._e.t)).join(';')));
     const blob = new Blob(['﻿'+filas.join('\r\n')], {type:'text/csv;charset=utf-8'});
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'pedidos_tecnolite.csv'; a.click();
