@@ -243,7 +243,7 @@ function iniciar(D){
   const fCorta = f => /^\d{4}-\d{2}-\d{2}$/.test(f||'') ? `${f.slice(8,10)}/${f.slice(5,7)}/${f.slice(2,4)}` : '';
   function pasos(p){
     const k = p._e.k;
-    const nivel = {Pendiente:1, Facturado:3, EnRuta:6, Novedad:6, Entregado:7}[k] || 1;
+    const nivel = {Pendiente:2, Facturado:3, EnRuta:6, Novedad:6, Entregado:7}[k] || 2;   // pasos que el estado ya confirma
     const corte = p.fCorte ? fCorta(p.fCorte) + (p.noCorte ? ` · C${p.noCorte}` : '') : (p.noCorte ? 'Corte ' + p.noCorte : '');
     const P = [
       ['Creado', fCorta(p.fCre)],
@@ -254,13 +254,12 @@ function iniciar(D){
       [k==='Novedad' ? 'Novedad' : 'En tránsito', fCorta(p.fTran)],
       ['Entregado', fCorta(p.fechaEnt)]
     ];
-    // Un paso está hecho si tiene fecha o si el pedido ya va más adelante
-    let ultimo = nivel - 1; P.forEach((x,i) => { if (x[1]) ultimo = Math.max(ultimo, i); });
-    if (k !== 'Entregado') ultimo = Math.min(ultimo, 5);
+    // Un paso está hecho si tiene fecha o si el estado del pedido lo confirma (sin factura no se marca Facturado)
+    const hecho = P.map((x,i) => (!!x[1] && (i!==6 || k==='Entregado')) || i < nivel);
     let h = '<div class="pasos">';
     P.forEach((x,i)=>{
-      if(i>0) h += `<div class="barra ${i<=ultimo?'ok':''}"></div>`;
-      const cls = i<=ultimo ? (k==='Novedad' && i===5 ? 'ok nov' : 'ok') : '';
+      if(i>0) h += `<div class="barra ${hecho[i]&&hecho[i-1]?'ok':''}"></div>`;
+      const cls = hecho[i] ? (k==='Novedad' && i===5 ? 'ok nov' : 'ok') : '';
       h += `<div class="paso ${cls}"><i></i>${x[0]}<small>${x[1] || '—'}</small></div>`;
     });
     return h + '</div>';
