@@ -82,6 +82,8 @@
   .dias{display:inline-block;padding:3px 9px;border-radius:20px;font-size:12px;font-weight:700;margin-left:6px;background:var(--gris-s);color:var(--gris)}
   .dias.d2{background:#FFE3C2;color:#A85400}.dias.d5{background:var(--rojo);color:#fff}
   .diag{background:var(--naranja-suave);border-radius:8px;padding:8px 10px;font-size:12.5px;margin-top:8px}
+  .card.SinEnt{border-left-color:#A85400}
+  .b-SinEnt{background:#FFE3C2;color:#A85400}
   .solo-log{font-size:10px;letter-spacing:.4px;text-transform:uppercase;color:var(--rojo);font-weight:700;margin-top:4px}
   @media (max-width:600px){
     header{padding:14px 16px 58px}.cab img{height:34px}.cab h1{font-size:16px}
@@ -182,6 +184,16 @@ function iniciar(D){
     p._txt = norm([p.pedido,p.cliente,p.factura,p.bodega,p.novedad,p.responsable,p.diag,p.seguimiento].join(' '));
   });
   ND.sort((a,b) => (b._dias==null?-1:b._dias) - (a._dias==null?-1:a._dias));
+
+  // Guías de transportadora sin entregar hace más de 3 días (hoja del Estatus): solo viene en los datos de Logística
+  const SE = (!esVendedor && Array.isArray(D.sinEntregar)) ? D.sinEntregar : [];
+  if (SE.length) ESTADOS.push({k:'SinEnt', t:'Guía sin entregar +3 días', c:'#A85400'});
+  SE.forEach(p => {
+    p._dias = /^\d{4}-\d{2}-\d{2}$/.test(p.despacho||'') ? Math.round((hoyMs - new Date(p.despacho+'T00:00:00').getTime())/86400000) : null;
+    p._ciudad = ciudades[norm(p.ciudad)] || titulo(p.ciudad);
+    p._txt = norm([p.pedido,p.cliente,p.guia,p.movimiento,p.ciudad,p.transp,p.estado,p.seguimiento].join(' '));
+  });
+  SE.sort((a,b) => (b._dias==null?-1:b._dias) - (a._dias==null?-1:a._dias));
 
   const $ = id => document.getElementById(id);
   $('actualizado').textContent = (esVendedor ? titulo(D.vendedor) + ' · ' : '') +
@@ -295,18 +307,51 @@ function iniciar(D){
     </article>`;
   }
 
+  function filtradosSE(){
+    const q = norm($('q').value).split(/\s+/).filter(Boolean);
+    const c = $('fCiudad').value, t = $('fTransp').value, m = $('fMes').value;
+    return SE.filter(p => (!c || p._ciudad===c) && (!t || p.transp===t) && (!m || p.mes===m) && q.every(w => p._txt.includes(w)));
+  }
+  function tarjetaSE(p){
+    const d = p._dias, cls = d>=7 ? 'd5' : 'd2';
+    const nov = /novedad/i.test(p.estado||'');
+    return `<article class="card SinEnt">
+      <div class="c1">
+        <div><div class="ped">${esc(p.pedido)}<small>${esc(p.movimiento)}</small>${d!=null ? `<span class="dias ${cls}">${d} día${d===1?'':'s'} sin entregar</span>` : ''}</div>
+             <div class="cli">${esc(p.cliente)}</div></div>
+        <div style="text-align:right"><span class="badge ${nov?'b-NoDesp':'b-SinEnt'}">${esc(p.estado||'Sin entregar')}</span><div class="solo-log">Solo Logística</div></div>
+      </div>
+      <div class="datos" style="margin-top:10px">
+        ${dato('Fecha de despacho', fmtF(p.despacho))}
+        ${dato('Transportadora', esc(p.transp))}
+        ${dato('No. guía', esc(p.guia))}
+        ${dato('Ciudad', esc(p._ciudad))}
+        ${dato('Cajas', esc(p.cajas))}
+        ${dato('Seguimiento', esc(p.seguimiento), 'ancho')}
+      </div>
+    </article>`;
+  }
+
   function pintar(){
     const base = filtrados(true);
     const cuenta = {};
     base.forEach(p => cuenta[p._e.k] = (cuenta[p._e.k]||0)+1);
     $('kpis').innerHTML = ESTADOS.map(e => `<button class="kpi ${filtroEstado===e.k?'activo':''}" data-k="${e.k}">
-        <div class="n">${e.k==='NoDesp' ? filtradosND().length : e.k ? (cuenta[e.k]||0) : base.length}</div>
+        <div class="n">${e.k==='NoDesp' ? filtradosND().length : e.k==='SinEnt' ? filtradosSE().length : e.k ? (cuenta[e.k]||0) : base.length}</div>
         <div class="t"><span class="punto" style="background:${e.c}"></span>${e.t}</div></button>`).join('');
     if (filtroEstado==='NoDesp') {
       const l = filtradosND();
       $('conteo').textContent = `${l.length} facturado${l.length===1?'':'s'} sin despachar · ${l.filter(p=>!p.novedad).length} sin novedad registrada`;
       const v = l.slice(0, pagina*POR_PAGINA);
       $('lista').innerHTML = v.length ? v.map(tarjetaND).join('') : '<div class="vacio">No hay facturados sin despachar con esos filtros.</div>';
+      $('mas').hidden = v.length >= l.length;
+      return;
+    }
+    if (filtroEstado==='SinEnt') {
+      const l = filtradosSE();
+      $('conteo').textContent = `${l.length} guía${l.length===1?'':'s'} sin entregar hace más de 3 días · ${l.filter(p=>p._dias>=7).length} con 7 días o más`;
+      const v = l.slice(0, pagina*POR_PAGINA);
+      $('lista').innerHTML = v.length ? v.map(tarjetaSE).join('') : '<div class="vacio">No hay guías sin entregar con esos filtros.</div>';
       $('mas').hidden = v.length >= l.length;
       return;
     }
@@ -338,6 +383,14 @@ function iniciar(D){
       const f2 = [c2.map(c=>q(c[0])).join(';')].concat(filtradosND().map(p => c2.map(c => q(p[c[1]])).join(';')));
       const b2 = new Blob(['﻿'+f2.join('\r\n')], {type:'text/csv;charset=utf-8'});
       const a2 = document.createElement('a'); a2.href = URL.createObjectURL(b2); a2.download = 'facturados_sin_despachar.csv'; a2.click();
+      return;
+    }
+    if (filtroEstado==='SinEnt') {
+      const c3 = [['Mes','mes'],['Fecha despacho','despacho'],['Días sin entregar','_dias'],['Pedido','pedido'],['Movimiento','movimiento'],['Cliente','cliente'],
+        ['Ciudad','_ciudad'],['Transportadora','transp'],['No. guía','guia'],['Estado','estado'],['Cajas','cajas'],['Seguimiento','seguimiento']];
+      const f3 = [c3.map(c=>q(c[0])).join(';')].concat(filtradosSE().map(p => c3.map(c => q(p[c[1]])).join(';')));
+      const b3 = new Blob(['\ufeff'+f3.join('\r\n')], {type:'text/csv;charset=utf-8'});
+      const a3 = document.createElement('a'); a3.href = URL.createObjectURL(b3); a3.download = 'guias_sin_entregar.csv'; a3.click();
       return;
     }
     const lista = filtrados(false);
